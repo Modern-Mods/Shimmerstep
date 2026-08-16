@@ -30,6 +30,15 @@ Each platform owns Minecraft API integration:
 - ground-height adjustment and collision-aware placement if added
 - death/session persistence policy
 
+The NeoForge 1.21.1 adapter currently provides the first vertical slice: it samples the local
+player, keeps visibility toggling client-side, and renders a bounded number of procedural,
+world-space UV-sphere orbs from interpolated points during `AFTER_PARTICLES`. A shared custom
+`breadcrumb_orb` shader receives sphere normals and a deterministic per-orb phase to provide
+emissive center light, Fresnel rim glow, animated noise, and depth-tested additive blending.
+Layered transparent spheres provide the soft halo, and a small capped secondary-spark pass keeps
+the main breadcrumb off the billboard-particle path. It does not send trail data to a server or
+create world state.
+
 The platform layer should call the core rather than copy its algorithms.
 
 ## Client-only by design

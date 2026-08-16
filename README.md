@@ -33,7 +33,7 @@ The versions intentionally live in separate Gradle builds because these Minecraf
 - NeoForge 26.1.2 mod entrypoint and metadata
 - CI build workflow for all targets
 - Core unit tests
-- NeoForge 1.21.1 client tick sampling, visibility keybind, and capped ambient motes
+- NeoForge 1.21.1 client tick sampling, visibility keybind, and capped 3D emissive orb rendering
 - Architecture notes and contributor/agent instructions
 
 ## Intended feature set
