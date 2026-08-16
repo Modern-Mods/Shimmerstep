@@ -1,5 +1,7 @@
 # Shimmerstep
 
+![Banner](https://i.imgur.com/u6enJTh.png)
+
 > A subtle magical trail that shows where you have recently traveled without maps, waypoint beams, placed blocks, or permanent world markers.
 
 Shimmerstep is a client-focused Minecraft navigation mod inspired by the *feeling* of magical ambient guidance trails in adventure games. As you explore, the mod records sparse points along your recent route and will render soft, fading sparkles that make it easy to glance around and retrace your steps through caves, forests, structures, and unfamiliar terrain.
@@ -11,7 +13,7 @@ Nothing is placed in the world. The trail is visual, temporary, dimension-aware,
 | Minecraft | Loader | Java | Status |
 | --- | --- | ---: | --- |
 | 1.20.1 | Forge 47.4.10 | 17 | Scaffolded |
-| 1.21.1 | NeoForge 21.1.244 | 21 | Scaffolded |
+| 1.21.1 | NeoForge 21.1.244 | 21 | Initial client slice |
 | 26.1.2 | NeoForge 26.1.2.95 | 25 | Scaffolded |
 
 The versions intentionally live in separate Gradle builds because these Minecraft generations use different Java versions, loader APIs, mappings/toolchains, and rendering surfaces.
@@ -31,6 +33,7 @@ The versions intentionally live in separate Gradle builds because these Minecraf
 - NeoForge 26.1.2 mod entrypoint and metadata
 - CI build workflow for all targets
 - Core unit tests
+- NeoForge 1.21.1 client tick sampling, visibility keybind, and capped ambient motes
 - Architecture notes and contributor/agent instructions
 
 ## Intended feature set
@@ -106,16 +109,12 @@ This generated starter does not embed binary `gradle-wrapper.jar` files. Once on
 
 ## First implementation milestone
 
-The next code pass should make one target, preferably NeoForge 1.21.1, fully playable before copying the adapter pattern to the other loaders:
+The next code pass should continue the NeoForge 1.21.1 playable slice before copying the adapter pattern to the other loaders:
 
-1. Register a client tick callback.
-2. Feed player position + dimension + game time into `TrailHistory`.
-3. Register a `Toggle Shimmerstep` key mapping.
-4. Read the current dimension snapshot.
-5. Convert it with `TrailInterpolator`.
-6. Render a small number of soft motes around those interpolated points.
-7. Add config values for trail length, age, visibility, density, and brightness.
-8. Profile in caves and while sprinting/flying before increasing visual density.
+1. Add NeoForge-native config values for trail length, age, visibility, density, and brightness.
+2. Improve ground-aware placement for stairs, slopes, caves, and water.
+3. Profile in caves and while sprinting/flying before increasing visual density.
+4. Launch the client run configuration and verify fresh-world traversal manually.
 
 ## Design rules
 
