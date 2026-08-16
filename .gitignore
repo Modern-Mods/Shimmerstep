@@ -1,0 +1,30 @@
+# Gradle
+.gradle/
+**/build/
+**/out/
+
+# IDE
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+.vscode/
+
+# Minecraft dev runtime
+**/run/
+**/run-data/
+**/logs/
+**/crash-reports/
+**/saves/
+**/screenshots/
+**/options.txt
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local toolchains / env
+.env
+.env.*
+!.env.example

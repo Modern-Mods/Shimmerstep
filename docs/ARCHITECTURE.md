@@ -1,0 +1,37 @@
+# Architecture
+
+Shimmerstep is intentionally split into a Minecraft-agnostic core and thin loader adapters.
+
+## Core
+
+`core/src/main/java/modernmods/shimmerstep/core`
+
+The core must remain Java 17 compatible and may not import Minecraft, Forge, NeoForge, LWJGL, or loader-specific classes.
+
+Responsibilities:
+
+- sample recent positions at a configurable distance
+- keep independent histories per dimension
+- split trail segments after teleports / large discontinuities
+- prune old and over-limit points
+- calculate age-based fade values
+- interpolate sparse samples into render points
+- expose direction vectors from older points toward newer points
+
+## Platform adapters
+
+Each platform owns Minecraft API integration:
+
+- reading the local player's position and current dimension
+- deciding when a client tick is valid for sampling
+- key mapping registration and visibility state
+- config screen / config serialization
+- particle or custom render implementation
+- ground-height adjustment and collision-aware placement if added
+- death/session persistence policy
+
+The platform layer should call the core rather than copy its algorithms.
+
+## Client-only by design
+
+The trail is intended to be local visual navigation. The initial architecture does not require server packets or world modification. A future optional shared-trail feature should be implemented as a separate networking layer, not by making the base trail server-authoritative.
