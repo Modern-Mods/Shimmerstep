@@ -110,7 +110,7 @@ public final class ShimmerstepClient {
 
     private static void onRenderLevelStage(RenderLevelStageEvent event) {
         if (!visible
-                || event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES
+                || event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES
                 || RENDER_POINTS.isEmpty()) {
             return;
         }

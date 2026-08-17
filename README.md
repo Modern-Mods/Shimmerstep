@@ -38,26 +38,14 @@ The versions intentionally live in separate Gradle builds because these Minecraf
 
 ## Intended feature set
 
-### MVP
-
-- Track the local player's recent route
-- Render a subtle magical sparkle trail near the route
-- Fade old breadcrumbs over time
-- Keep independent histories for each dimension
-- Toggle trail visibility with a keybind
-- Configurable sample distance, trail age, trail length, particle density, opacity, and brightness
-- Never modify world blocks
-- Stay client-only and multiplayer-safe by default
 
 ### Next
 
-- Gently animate nearby motes toward newer points so travel direction is readable
 - Better placement on stairs, slopes, caves, water, and uneven ground
 - Death recovery mode that can preserve the previous trail long enough to retrace the route
 - Optional pause/clear controls
-- Per-world/session persistence
-- Color presets and accessibility controls
-- Performance modes for low-end systems
+
+
 
 ### Later / optional
 

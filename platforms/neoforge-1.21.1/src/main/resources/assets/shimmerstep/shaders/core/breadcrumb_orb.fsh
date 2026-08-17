@@ -57,11 +57,13 @@ void main() {
     float pulse = 0.96 + 0.045 * sin(time * 0.032 + phase + sin(time * 0.011 + phase * 1.7));
     float shimmer = pulse * (0.91 + broadNoise * 0.065 + detailNoise * 0.035 + wave * 0.025);
 
-    float core = pow(facing, 0.72);
-    vec3 color = mix(vertexColor.rgb, vec3(1.0), core * 0.92);
-    color += vertexColor.rgb * fresnel * 0.20;
+    float coreLayer = step(0.5, instanceData.y);
+    float core = pow(facing, mix(1.55, 4.2, coreLayer));
+    vec3 color = mix(vertexColor.rgb, vec3(1.0), core * 0.98);
+    color += vertexColor.rgb * fresnel * 0.08;
 
-    float opacity = vertexColor.a * shimmer * (0.72 + core * 0.28 + fresnel * 0.08);
-    color *= opacity * (0.75 + core * 1.15 + fresnel * 0.12);
+    float baseLight = mix(0.58, 0.18, coreLayer);
+    float opacity = vertexColor.a * shimmer * (baseLight + core * (1.0 - baseLight) + fresnel * 0.04);
+    color *= opacity * (0.70 + core * mix(1.55, 3.15, coreLayer) + fresnel * 0.08);
     fragColor = vec4(color, opacity) * ColorModulator * linear_fog_fade(vertexDistance, FogStart, FogEnd);
 }
