@@ -1,58 +1,74 @@
-name: Build
+name: Build and Release Shimmerstep
 
 on:
   push:
-  pull_request:
+    branches:
+      - "Neo/1.21.1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
-  core:
+  build:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.8'
-      - run: gradle -p core test build
 
-  forge-1-20-1:
-    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout Shimmerstep
+        uses: actions/checkout@v4
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.8'
-      - run: gradle -p platforms/forge-1.20.1 build
+          fetch-depth: 0
 
-  neoforge-1-21-1:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.2.1'
-      - run: gradle -p platforms/neoforge-1.21.1 build
+          java-version: "21"
 
-  neoforge-26-1-2:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
-          distribution: temurin
-          java-version: '25'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.2.1'
-      - run: gradle -p platforms/neoforge-26.1.2 build
+          gradle-version: "9.2.1"
+
+      - name: Read Shimmerstep version
+        id: version
+        shell: bash
+        run: |
+          mod_version="$(awk -F= '$1 == "mod_version" { print $2; exit }' platforms/neoforge-1.21.1/gradle.properties | tr -d '\r')"
+          test -n "$mod_version"
+          echo "mod_version=$mod_version" >> "$GITHUB_OUTPUT"
+          echo "release_tag=v${mod_version}" >> "$GITHUB_OUTPUT"
+          echo "jar=platforms/neoforge-1.21.1/build/libs/shimmerstep-neoforge-1.21.1-${mod_version}.jar" >> "$GITHUB_OUTPUT"
+
+      - name: Build Shimmerstep
+        run: gradle -p platforms/neoforge-1.21.1 clean build --no-daemon --console=plain
+
+      - name: Verify Shimmerstep JAR
+        run: |
+          test -f "${{ steps.version.outputs.jar }}"
+          echo "Built ${{ steps.version.outputs.jar }}"
+
+      - name: Check for existing release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.version.outputs.release_tag }}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "${{ steps.version.outputs.release_tag }} already exists; skipping release creation."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish Shimmerstep release
+        if: steps.release.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.version.outputs.release_tag }}" \
+            "${{ steps.version.outputs.jar }}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --target "${GITHUB_SHA}" \
+            --title "Shimmerstep ${{ steps.version.outputs.mod_version }}" \
+            --generate-notes \
+            --latest
