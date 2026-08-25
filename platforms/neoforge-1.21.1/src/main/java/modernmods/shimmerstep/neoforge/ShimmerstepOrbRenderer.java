@@ -17,22 +17,17 @@ import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
 
+import java.lang.reflect.Method;
 import java.util.List;
 
 /** Procedural world-space orb renderer; the main breadcrumb never uses a billboard particle. */
 final class ShimmerstepOrbRenderer {
     private static final double TWO_PI = Math.PI * 2.0D;
-    private static final double RENDER_DISTANCE = 24.0D;
-    private static final double CORE_RADIUS = 0.024D;
-    private static final int MAX_ORBS_PER_FRAME = 48;
-    private static final int CORONA_PARTICLES_PER_ORB = 24;
-    private static final int MAX_CORONA_PARTICLES_PER_FRAME = MAX_ORBS_PER_FRAME * CORONA_PARTICLES_PER_ORB;
-    private static final int BRIGHT_CORONA_PARTICLES = 7;
-    private static final int MEDIUM_CORONA_PARTICLES = 9;
-    private static final int SPHERE_SEGMENTS = 12;
-    private static final int SPHERE_RINGS = 8;
+    private static final double CORE_RADIUS = 0.045D;
+    private static final int SPHERE_SEGMENTS = 6;
+    private static final int SPHERE_RINGS = 4;
     private static final UnitSphereMesh SPHERE = UnitSphereMesh.create(SPHERE_SEGMENTS, SPHERE_RINGS);
-    private static final UnitSphereMesh PARTICLE_SPHERE = UnitSphereMesh.create(6, 4);
+    private static final UnitSphereMesh PARTICLE_SPHERE = UnitSphereMesh.create(3, 2);
     private static volatile ShaderInstance shader;
     private static final RenderStateShard.ShaderStateShard ORB_SHADER =
             new RenderStateShard.ShaderStateShard(() -> shader);
@@ -53,8 +48,12 @@ final class ShimmerstepOrbRenderer {
     );
     private static final ResourceLocation SHADERPACK_TEXTURE =
             ResourceLocation.fromNamespaceAndPath("minecraft", "textures/misc/white.png");
+    private static final RenderType SHADERPACK_VISIBLE_RENDER_TYPE =
+            RenderType.entityTranslucent(SHADERPACK_TEXTURE);
     private static final RenderType SHADERPACK_RENDER_TYPE =
             RenderType.entityTranslucentEmissive(SHADERPACK_TEXTURE);
+    private static final Method IRIS_BEGIN_ENTITIES = findIrisPhaseMethod("beginEntities");
+    private static final Method IRIS_END_ENTITIES = findIrisPhaseMethod("endEntities");
 
     private ShimmerstepOrbRenderer() {
     }
@@ -63,10 +62,16 @@ final class ShimmerstepOrbRenderer {
         shader = shaderInstance;
     }
 
-    static void render(List<TrailInterpolator.RenderPoint> points, RenderLevelStageEvent event) {
+    static RenderLevelStageEvent.Stage visibleStage() {
+        return RenderLevelStageEvent.Stage.AFTER_ENTITIES;
+    }
+
+    static void render(List<TrailInterpolator.RenderPoint> points, RenderLevelStageEvent event,
+                       ShimmerstepConfig.RenderSettings settings) {
         Minecraft minecraft = Minecraft.getInstance();
         boolean shaderPackCompatible = hasShaderLoader();
-        if ((!shaderPackCompatible && shader == null) || minecraft.level == null || minecraft.player == null) {
+        if ((!shaderPackCompatible && shader == null)
+                || minecraft.level == null || minecraft.player == null) {
             return;
         }
 
@@ -74,20 +79,42 @@ final class ShimmerstepOrbRenderer {
         double cameraX = camera.getPosition().x();
         double cameraY = camera.getPosition().y();
         double cameraZ = camera.getPosition().z();
-        double maxDistanceSquared = RENDER_DISTANCE * RENDER_DISTANCE;
+        double maxDistanceSquared = settings.renderDistance() * settings.renderDistance();
         double time = minecraft.level.getGameTime()
                 + event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        double animationTime = settings.reducedMotion() ? 0.0D : time;
+        int maxOrbsPerFrame = Math.max(1, (int) Math.ceil(
+                settings.performanceMode().maxOrbs() * settings.particleDensity()));
+        int coronaParticlesPerOrb = settings.performanceMode().coronaParticles();
+        int maxCoronaParticlesPerFrame = maxOrbsPerFrame * coronaParticlesPerOrb;
+        int brightCoronaParticles = Math.max(1, (int) Math.ceil(coronaParticlesPerOrb * 0.30D));
+        int mediumCoronaParticles = Math.max(1, (int) Math.ceil(coronaParticlesPerOrb * 0.38D));
+        double brightness = settings.brightness() * (settings.highContrast() ? 1.10D : 1.0D);
+        double opacity = settings.opacity() * (settings.highContrast() ? 1.12D : 1.0D);
+        ShimmerstepConfig.RgbColor orbColor = settings.orbColor();
+        ShimmerstepConfig.RgbColor shimmerColor = settings.shimmerColor();
+        int haloRed = scaleColor(shimmerColor.red(), brightness);
+        int haloGreen = scaleColor(shimmerColor.green(), brightness);
+        int haloBlue = scaleColor(shimmerColor.blue(), brightness);
+        int coreRed = scaleColor(orbColor.red(), brightness);
+        int coreGreen = scaleColor(orbColor.green(), brightness);
+        int coreBlue = scaleColor(orbColor.blue(), brightness);
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
-        RenderType renderType = shaderPackCompatible ? SHADERPACK_RENDER_TYPE : ORB_RENDER_TYPE;
-        VertexConsumer consumer = buffers.getBuffer(renderType);
+        RenderType emissiveRenderType = shaderPackCompatible ? SHADERPACK_RENDER_TYPE : ORB_RENDER_TYPE;
+        RenderType visibleRenderType = shaderPackCompatible ? SHADERPACK_VISIBLE_RENDER_TYPE : null;
         PoseStack poseStack = event.getPoseStack();
         int rendered = 0;
         int coronaParticles = 0;
+        boolean irisEntityPhase = shaderPackCompatible && beginIrisEntityPhase();
+        VertexConsumer emissiveConsumer = buffers.getBuffer(emissiveRenderType);
+        VertexConsumer visibleConsumer = shaderPackCompatible
+                ? buffers.getBuffer(visibleRenderType)
+                : emissiveConsumer;
 
         poseStack.pushPose();
         poseStack.translate(-cameraX, -cameraY, -cameraZ);
         try {
-            for (int i = points.size() - 1; i >= 0 && rendered < MAX_ORBS_PER_FRAME; i--) {
+            for (int i = points.size() - 1; i >= 0 && rendered < maxOrbsPerFrame; i--) {
                 TrailInterpolator.RenderPoint point = points.get(i);
                 if (point.alpha() <= 0.0D) {
                     continue;
@@ -100,93 +127,126 @@ final class ShimmerstepOrbRenderer {
                     continue;
                 }
 
-                long seed = seed(point, i);
+                long seed = seed(point);
                 double phase = phase(seed);
                 double shimmerFrequency = 0.08D + ((seed >>> 24) & 0xFFL) / 255.0D * 0.10D;
-                double shimmer = 0.86D + 0.14D * Math.sin(time * shimmerFrequency + phase);
-                double pulse = 0.94D + 0.06D * Math.sin(time * (0.11D + shimmerFrequency) + phase * 1.7D);
-                double size = 0.95D + 0.08D * Math.sin(time * 0.09D + phase * 1.3D);
+                double shimmer = settings.reducedMotion()
+                        ? 1.0D
+                        : 0.86D + 0.14D * Math.sin(animationTime * shimmerFrequency + phase);
+                double pulse = settings.reducedMotion()
+                        ? 1.0D
+                        : 0.94D + 0.06D * Math.sin(animationTime * (0.11D + shimmerFrequency) + phase * 1.7D);
+                double size = 0.95D + (settings.reducedMotion()
+                        ? 0.0D
+                        : 0.08D * Math.sin(animationTime * 0.09D + phase * 1.3D));
+                size *= settings.sizePreset().scale();
                 double ageScale = 0.92D + point.alpha() * 0.08D;
-                double hover = 0.15D + 0.045D * Math.sin(time * 0.12D + phase);
-                double drift = Math.sin(time * 0.045D + phase * 1.4D) * 0.10D;
-                double x = point.x() + point.directionX() * drift;
-                double y = point.y() + hover + point.directionY() * drift;
-                double z = point.z() + point.directionZ() * drift;
-                double alpha = point.alpha() * shimmer;
-                double coreAlpha = Math.min(1.0D, alpha * (1.05D + 0.08D * pulse));
+                double hover = settings.reducedMotion()
+                        ? 0.08D
+                        : 0.15D + 0.045D * Math.sin(animationTime * 0.12D + phase);
+                double directionPhase = settings.reducedMotion()
+                        ? 0.5D
+                        : 0.5D + 0.5D * Math.sin(animationTime * (0.012D + shimmerFrequency * 0.018D) + phase);
+                double directionalOffset = settings.reducedMotion()
+                        ? 0.0D
+                        : (0.20D + directionPhase * 0.80D) * settings.directionalDrift();
+                double x = point.x() + point.directionX() * directionalOffset;
+                double y = point.y() + hover + point.directionY() * directionalOffset;
+                double z = point.z() + point.directionZ() * directionalOffset;
+                double alpha = point.alpha() * shimmer * clamp(opacity);
+                double coreAlpha = Math.min(1.0D, alpha * (1.05D + 0.08D * pulse) * Math.min(1.5D, brightness));
                 double radius = CORE_RADIUS * size * ageScale;
                 float phaseU = (float) (phase / TWO_PI);
 
                 poseStack.pushPose();
                 poseStack.translate(x, y, z);
-                renderSphere(consumer, poseStack, SPHERE, radius * 1.55D, 255, 220, 102, alpha * 0.055D, phaseU,
-                        false, shaderPackCompatible);
-                renderSphere(consumer, poseStack, SPHERE, radius, 255, 252, 242, coreAlpha, phaseU,
-                        true, shaderPackCompatible);
+                if (shaderPackCompatible) {
+                    renderSphere(visibleConsumer, poseStack, SPHERE, radius * 1.2D, coreRed, coreGreen, coreBlue,
+                            coreAlpha * 0.78D, phaseU, true, true);
+                }
+                renderSphere(emissiveConsumer, poseStack, SPHERE, radius * 2.65D, haloRed, haloGreen, haloBlue,
+                        alpha * 0.12D, phaseU, false, shaderPackCompatible);
+                renderSphere(emissiveConsumer, poseStack, SPHERE, radius * 1.55D, haloRed, haloGreen, haloBlue,
+                        alpha * 0.18D, phaseU, false, shaderPackCompatible);
+                renderSphere(emissiveConsumer, poseStack, SPHERE, radius, coreRed, coreGreen, coreBlue, coreAlpha,
+                        phaseU, true, shaderPackCompatible);
 
                 for (int particle = 0;
-                     particle < CORONA_PARTICLES_PER_ORB && coronaParticles < MAX_CORONA_PARTICLES_PER_FRAME;
+                     particle < coronaParticlesPerOrb && coronaParticles < maxCoronaParticlesPerFrame;
                      particle++) {
                     long particleSeed = seed ^ ((long) (particle + 1) * 0x9E3779B97F4A7C15L);
                     double particlePhase = phase(particleSeed);
-                    double lifeCycle = fraction(time * (0.055D + random01(particleSeed + 0x632BE59BD9B4E019L) * 0.095D)
-                            + random01(particleSeed ^ 0xD1B54A32D192ED03L));
-                    double lifeFade = Math.sin(Math.PI * lifeCycle);
-                    if (lifeFade < 0.08D) {
-                        continue;
-                    }
+                    double lifeRate = 0.055D + random01(particleSeed + 0x632BE59BD9B4E019L) * 0.095D;
+                    double lifeCycle = settings.reducedMotion()
+                            ? 0.5D
+                            : 0.5D + 0.5D * Math.sin(animationTime * lifeRate
+                            + random01(particleSeed ^ 0xD1B54A32D192ED03L) * TWO_PI);
+                    double lifeFade = 0.35D + lifeCycle * 0.65D;
 
                     double random = random01(particleSeed + 0xA0F2EC75A1FE1575L);
                     double orbitRate = 0.012D + random * 0.026D;
-                    double orbit = particlePhase + time * orbitRate;
+                    double orbit = particlePhase + animationTime * orbitRate;
                     double verticalDirection = random01(particleSeed ^ 0xC6BC279692B5CC83L) * 2.0D - 1.0D;
                     double horizontalDirection = Math.sqrt(Math.max(0.0D, 1.0D - verticalDirection * verticalDirection));
-                    double burstWave = Math.max(0.0D,
-                            Math.sin(time * (0.028D + random01(particleSeed ^ 0x94D049BB133111EBL) * 0.05D)
-                                    + particlePhase * 3.0D));
+                    double burstWave = settings.reducedMotion()
+                            ? 0.5D
+                            : 0.5D + 0.5D * Math.sin(
+                            animationTime * (0.028D + random01(particleSeed ^ 0x94D049BB133111EBL) * 0.05D)
+                                    + particlePhase * 3.0D);
                     double burst = 0.92D + 0.16D * Math.pow(burstWave, 6.0D);
-                    double outward = lifeCycle * (0.018D + random01(particleSeed + 0x369DEA0F31A53F85L) * 0.045D);
+                    double outward = settings.reducedMotion()
+                            ? 0.0D
+                            : lifeCycle * (0.018D + random01(particleSeed + 0x369DEA0F31A53F85L) * 0.045D);
 
-                    int red = 255;
-                    int green;
-                    int blue;
+                    double colorScale;
                     double distance;
                     double particleRadius;
                     double baseAlpha;
-                    if (particle < BRIGHT_CORONA_PARTICLES) {
-                        green = 253;
-                        blue = 232;
+                    if (particle < brightCoronaParticles) {
+                        colorScale = 1.12D;
                         distance = 0.038D + random * 0.055D + outward;
                         particleRadius = 0.0055D + random * 0.0035D;
                         baseAlpha = 0.92D;
-                    } else if (particle < BRIGHT_CORONA_PARTICLES + MEDIUM_CORONA_PARTICLES) {
-                        green = 220;
-                        blue = 126;
+                    } else if (particle < brightCoronaParticles + mediumCoronaParticles) {
+                        colorScale = 0.82D;
                         distance = 0.078D + random * 0.095D + outward;
                         particleRadius = 0.004D + random * 0.003D;
                         baseAlpha = 0.64D;
                     } else {
-                        green = 174;
-                        blue = 48;
+                        colorScale = 0.58D;
                         distance = 0.13D + random * 0.14D + outward;
                         particleRadius = 0.0025D + random * 0.0025D;
                         baseAlpha = 0.34D;
                     }
+                    particleRadius *= settings.sizePreset().scale();
+
+                    int red = scaleColor(orbColor.red(), brightness * colorScale);
+                    int green = scaleColor(orbColor.green(), brightness * colorScale);
+                    int blue = scaleColor(orbColor.blue(), brightness * colorScale);
 
                     distance *= burst;
                     double sparkX = horizontalDirection * Math.cos(orbit) * distance;
-                    double sparkY = verticalDirection * distance
-                            + Math.sin(time * (0.035D + random * 0.04D) + particlePhase * 1.9D) * 0.018D
-                            + lifeCycle * (0.004D + random01(particleSeed ^ 0xDB4F0B9175AE2165L) * 0.01D);
+                    double sparkY = verticalDirection * distance + (settings.reducedMotion()
+                            ? 0.0D
+                            : Math.sin(animationTime * (0.035D + random * 0.04D) + particlePhase * 1.9D) * 0.018D
+                            + lifeCycle * (0.004D + random01(particleSeed ^ 0xDB4F0B9175AE2165L) * 0.01D));
                     double sparkZ = horizontalDirection * Math.sin(orbit) * distance;
-                    double scintillation = 0.58D + 0.42D * (0.5D + 0.5D * Math.sin(
-                            time * (0.12D + random * 0.18D) + particlePhase * 2.7D));
+                    double routeMotion = settings.reducedMotion()
+                            ? 0.0D
+                            : settings.directionalDrift() * 0.30D * lifeCycle;
+                    sparkX += point.directionX() * routeMotion;
+                    sparkY += point.directionY() * routeMotion;
+                    sparkZ += point.directionZ() * routeMotion;
+                    double scintillation = settings.reducedMotion()
+                            ? 1.0D
+                            : 0.58D + 0.42D * (0.5D + 0.5D * Math.sin(
+                            animationTime * (0.12D + random * 0.18D) + particlePhase * 2.7D));
                     double particleAlpha = alpha * baseAlpha * Math.pow(lifeFade, 0.55D)
                             * (0.58D + 0.42D * scintillation);
 
                     poseStack.pushPose();
                     poseStack.translate(sparkX, sparkY, sparkZ);
-                    renderSphere(consumer, poseStack, PARTICLE_SPHERE, particleRadius, red, green, blue,
+                    renderSphere(emissiveConsumer, poseStack, PARTICLE_SPHERE, particleRadius, red, green, blue,
                             particleAlpha, phaseU, false, shaderPackCompatible);
                     poseStack.popPose();
                     coronaParticles++;
@@ -197,7 +257,44 @@ final class ShimmerstepOrbRenderer {
             }
         } finally {
             poseStack.popPose();
-            buffers.endBatch(renderType);
+            try {
+                buffers.endBatch(emissiveRenderType);
+                if (visibleRenderType != null) {
+                    buffers.endBatch(visibleRenderType);
+                }
+            } finally {
+                if (irisEntityPhase) {
+                    endIrisEntityPhase();
+                }
+            }
+        }
+    }
+
+    private static boolean beginIrisEntityPhase() {
+        if (IRIS_BEGIN_ENTITIES == null || IRIS_END_ENTITIES == null) {
+            return false;
+        }
+        try {
+            IRIS_BEGIN_ENTITIES.invoke(null);
+            return true;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private static void endIrisEntityPhase() {
+        try {
+            IRIS_END_ENTITIES.invoke(null);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
+            // Optional Iris integration must never affect the client-only base renderer.
+        }
+    }
+
+    private static Method findIrisPhaseMethod(String name) {
+        try {
+            return Class.forName("net.irisshaders.iris.layer.GbufferPrograms").getMethod(name);
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            return null;
         }
     }
 
@@ -218,7 +315,7 @@ final class ShimmerstepOrbRenderer {
             emitVertex(consumer, matrix, sphere, sphere.indices()[i + 2], radius, red, green, blue, vertexAlpha,
                     phase, coreLayer, shaderPackCompatible);
             if (shaderPackCompatible) {
-                // The standard entity shader pass consumes quads; duplicate the final vertex for this triangle.
+                // entityTranslucentEmissive uses QUADS; this degenerate quad preserves one triangle.
                 emitVertex(consumer, matrix, sphere, sphere.indices()[i + 2], radius, red, green, blue, vertexAlpha,
                         phase, coreLayer, true);
             }
@@ -252,11 +349,11 @@ final class ShimmerstepOrbRenderer {
         return mods.isLoaded("iris") || mods.isLoaded("oculus");
     }
 
-    private static long seed(TrailInterpolator.RenderPoint point, int index) {
+    private static long seed(TrailInterpolator.RenderPoint point) {
         long seed = Double.doubleToLongBits(point.x());
         seed = seed * 31L + Double.doubleToLongBits(point.y());
         seed = seed * 31L + Double.doubleToLongBits(point.z());
-        return seed ^ ((long) index * 0x9E3779B97F4A7C15L);
+        return seed;
     }
 
     private static double phase(long seed) {
@@ -272,12 +369,12 @@ final class ShimmerstepOrbRenderer {
         return (seed >>> 11) * 0x1.0p-53;
     }
 
-    private static double fraction(double value) {
-        return value - Math.floor(value);
-    }
-
     private static double clamp(double value) {
         return Math.max(0.0D, Math.min(1.0D, value));
+    }
+
+    private static int scaleColor(int value, double scale) {
+        return Math.max(0, Math.min(255, (int) Math.round(value * scale)));
     }
 
     private record UnitSphereMesh(float[] vertices, int[] indices) {

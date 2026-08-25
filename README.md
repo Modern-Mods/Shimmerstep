@@ -13,7 +13,7 @@ Nothing is placed in the world. The trail is visual, temporary, dimension-aware,
 | Minecraft | Loader | Java | Status |
 | --- | --- | ---: | --- |
 | 1.20.1 | Forge 47.4.10 | 17 | Scaffolded |
-| 1.21.1 | NeoForge 21.1.244 | 21 | Initial client slice |
+| 1.21.1 | NeoForge 21.1.244 | 21 | Reference client slice |
 | 26.1.2 | NeoForge 26.1.2.95 | 25 | Scaffolded |
 
 The versions intentionally live in separate Gradle builds because these Minecraft generations use different Java versions, loader APIs, mappings/toolchains, and rendering surfaces.
@@ -34,6 +34,9 @@ The versions intentionally live in separate Gradle builds because these Minecraf
 - CI build workflow for all targets
 - Core unit tests
 - NeoForge 1.21.1 client tick sampling, visibility keybind, and capped 3D emissive orb rendering
+- NeoForge 1.21.1 native client settings for sampling, age, length, density, opacity, brightness,
+  palettes, sizes, accessibility, and performance budgets
+- Client-local per-world/server trail persistence with no packets, blocks, entities, or server state
 - Architecture notes and contributor/agent instructions
 
 ## Intended feature set
@@ -95,14 +98,11 @@ CI pins Gradle separately for each job so contributors do not need one global Gr
 
 This generated starter does not embed binary `gradle-wrapper.jar` files. Once on a normal development machine with Gradle installed, run `scripts/bootstrap-wrappers.sh` or `scripts/bootstrap-wrappers.ps1` once to generate and commit independent wrappers for the core and each loader target.
 
-## First implementation milestone
+## Reference-platform milestone
 
-The next code pass should continue the NeoForge 1.21.1 playable slice before copying the adapter pattern to the other loaders:
-
-1. Add NeoForge-native config values for trail length, age, visibility, density, and brightness.
-2. Improve ground-aware placement for stairs, slopes, caves, and water.
-3. Profile in caves and while sprinting/flying before increasing visual density.
-4. Launch the client run configuration and verify fresh-world traversal manually.
+The NeoForge 1.21.1 reference slice now owns the requested client-only trail settings and local
+persistence. The remaining platform work is a thin Forge 1.20.1 and NeoForge 26.1.2 adapter pass,
+followed by live traversal profiling and fresh-world visual verification.
 
 ## Design rules
 

@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -15,7 +16,7 @@ import java.util.Objects;
  * snapshots however that Minecraft version expects.</p>
  */
 public final class TrailHistory {
-    private final TrailConfig config;
+    private TrailConfig config;
     private final Map<String, Deque<TrailPoint>> trails = new HashMap<>();
     private long nextSegmentId = 1L;
 
@@ -25,6 +26,14 @@ public final class TrailHistory {
 
     public TrailConfig config() {
         return config;
+    }
+
+    /** Applies live client settings while retaining the already sampled route. */
+    public void reconfigure(TrailConfig config, long gameTick) {
+        this.config = Objects.requireNonNull(config, "config");
+        for (Deque<TrailPoint> trail : trails.values()) {
+            prune(trail, gameTick);
+        }
     }
 
     /**
@@ -70,6 +79,46 @@ public final class TrailHistory {
 
         prune(trail, gameTick);
         return new TrailSnapshot(dimensionId, new ArrayList<>(trail));
+    }
+
+    /** Returns all non-empty dimension histories after pruning them at the supplied tick. */
+    public List<TrailSnapshot> snapshots(long gameTick) {
+        List<TrailSnapshot> snapshots = new ArrayList<>(trails.size());
+        for (String dimensionId : new ArrayList<>(trails.keySet())) {
+            TrailSnapshot snapshot = snapshot(dimensionId, gameTick);
+            if (!snapshot.points().isEmpty()) {
+                snapshots.add(snapshot);
+            } else {
+                trails.remove(dimensionId);
+            }
+        }
+        return List.copyOf(snapshots);
+    }
+
+    /** Restores one persisted dimension without exposing a loader or storage format to the core. */
+    public void restore(TrailSnapshot snapshot, long gameTick) {
+        Objects.requireNonNull(snapshot, "snapshot");
+        Deque<TrailPoint> trail = new ArrayDeque<>();
+        for (TrailPoint point : snapshot.points()) {
+            if (!Double.isFinite(point.x()) || !Double.isFinite(point.y()) || !Double.isFinite(point.z())
+                    || point.segmentId() <= 0L) {
+                continue;
+            }
+            long age = Math.max(0L, gameTick - point.recordedTick());
+            if (age >= config.maxAgeTicks()) {
+                continue;
+            }
+            trail.addLast(point);
+            if (point.segmentId() < Long.MAX_VALUE) {
+                nextSegmentId = Math.max(nextSegmentId, point.segmentId() + 1L);
+            }
+        }
+        prune(trail, gameTick);
+        if (trail.isEmpty()) {
+            trails.remove(snapshot.dimensionId());
+        } else {
+            trails.put(snapshot.dimensionId(), trail);
+        }
     }
 
     public void clearDimension(String dimensionId) {

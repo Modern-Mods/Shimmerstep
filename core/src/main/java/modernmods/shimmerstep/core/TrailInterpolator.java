@@ -18,6 +18,7 @@ public final class TrailInterpolator {
             return result;
         }
 
+        double[] direction = new double[3];
         for (int i = 0; i < points.size(); i++) {
             TrailPoint current = points.get(i);
             double alpha = current.ageAlpha(nowTick, maxAgeTicks);
@@ -25,7 +26,9 @@ public final class TrailInterpolator {
                 continue;
             }
 
-            result.add(new RenderPoint(current.x(), current.y(), current.z(), alpha, 0.0D, 0.0D, 0.0D));
+            directionFor(points, i, direction);
+            result.add(new RenderPoint(current.x(), current.y(), current.z(), alpha,
+                    direction[0], direction[1], direction[2]));
 
             if (i + 1 >= points.size()) {
                 continue;
@@ -62,6 +65,43 @@ public final class TrailInterpolator {
         }
 
         return result;
+    }
+
+    private static void directionFor(List<TrailPoint> points, int index, double[] result) {
+        TrailPoint current = points.get(index);
+        if (index + 1 < points.size()) {
+            TrailPoint next = points.get(index + 1);
+            if (current.segmentId() == next.segmentId()) {
+                if (normalizedDirection(current, next, result)) {
+                    return;
+                }
+            }
+        }
+        if (index > 0) {
+            TrailPoint previous = points.get(index - 1);
+            if (previous.segmentId() == current.segmentId()) {
+                if (normalizedDirection(previous, current, result)) {
+                    return;
+                }
+            }
+        }
+        result[0] = 0.0D;
+        result[1] = 0.0D;
+        result[2] = 0.0D;
+    }
+
+    private static boolean normalizedDirection(TrailPoint from, TrailPoint to, double[] result) {
+        double dx = to.x() - from.x();
+        double dy = to.y() - from.y();
+        double dz = to.z() - from.z();
+        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (distance <= 0.0D) {
+            return false;
+        }
+        result[0] = dx / distance;
+        result[1] = dy / distance;
+        result[2] = dz / distance;
+        return true;
     }
 
     /** Direction values point from older breadcrumbs toward newer breadcrumbs. */
